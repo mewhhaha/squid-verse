@@ -211,7 +211,7 @@ a:focus-visible{outline:3px solid white;outline-offset:3px;box-shadow:0 0 0 8px 
 .live canvas{visibility:visible}.live picture{visibility:hidden}
 .live.entering{scroll-behavior:smooth}}
 picture,canvas,img,.stage:after{position:absolute;width:100%;height:100%;inset:0;object-fit:cover;pointer-events:none}
-canvas{visibility:hidden}
+canvas{visibility:hidden;image-rendering:pixelated;image-rendering:crisp-edges}
 .stage:after{content:'';background:linear-gradient(#04152c55,transparent 18%,transparent 76%,#0108157a)}
 nav,.enter,.heading,.heading a,footer,footer a,nav a{display:flex;align-items:center}
 nav{position:absolute;inset:clamp(15px,3.2vmin,42px) clamp(18px,4vw,80px) auto;z-index:3;font-weight:700;font-size:15px;justify-content:space-between}
@@ -242,7 +242,7 @@ footer a{min-height:44px}
 @media(max-height:500px){.enter{bottom:9px}nav{top:8px}}
 @media(forced-colors:active){.stage:after,canvas,picture{display:none}h1{color:CanvasText!important;text-shadow:none!important}.enter,nav a{border:2px solid LinkText}}
 @media(max-height:410px){h1{top:18%}}@media(max-width:355px){nav a{padding-inline:9px}nav{inset-inline:10px}}
-picture img{object-position:50% 26%}@media(min-aspect-ratio:3/5) and (max-aspect-ratio:4/5) and (min-height:501px){h1{top:15%}}
+picture img{image-rendering:pixelated;image-rendering:crisp-edges;object-position:50% 26%}@media(min-aspect-ratio:3/5) and (max-aspect-ratio:4/5) and (min-height:501px){h1{top:15%}}
 :root{--base:#010f18;--ink:#e6fcff;--accent:#60e5de;--hair:#8acccd42}.stage{background:#011323}
 h1{top:11%;font-weight:400;font-size:min(13vw,14svh);letter-spacing:-.06em;color:#fff4ef;text-shadow:0 .03em .18em #02131a,0 0 .43em #02131afe}
 h1 i{color:#aafff1}

@@ -78,7 +78,7 @@ function frame(){
  if(reduced.matches||failed){fallback();return}
  try{
   if(!renderer){
-   const settings={alpha:false,antialias:true,powerPreference:'low-power',stencil:false};
+   const settings={alpha:false,antialias:false,powerPreference:'low-power',stencil:false};
    const context=canvas.getContext('webgl2',settings);
    if(!context){stop();return}
    renderer=new T.WebGLRenderer({canvas,context,...settings});
@@ -91,7 +91,9 @@ function frame(){
   const resized=lastW!==w||lastH!==h;
   if(resized){
    lastW=w;lastH=h;
-   renderer.setPixelRatio(min(window.devicePixelRatio||1,1.5,Math.sqrt(2000000/(w*h))));
+   // Preserve the DOM at full device resolution. The canvas alone uses
+   // nearest-neighbour scaling, with slightly finer sampling on phones.
+   renderer.setPixelRatio(min(w<640?1:.75,960/w,Math.sqrt(600000/(w*h))));
    renderer.setSize(w,h,false)
   }
   const distance=story.offsetHeight-h;
@@ -123,13 +125,87 @@ async function load(){
 }
 reduced.addEventListener('change',()=>load().catch(stop));
 load().catch(stop);
+// All pigments below are authored in display space. A single surface shader
+// combines the pattern with analytic lighting. No textures or shadow targets.
+function pigment(body,variant=0){
+ const shared='varying vec3 localP, localFace, worldN, eye; varying vec2 st;\n';
+ return new T.ShaderMaterial({
+  side:T.DoubleSide,defines:{KIND:variant},
+  vertexShader:shared+`
+   void main(){
+    vec4 world=modelMatrix*vec4(position,1.);
+    worldN=(normalMatrix*normal)*mat3(viewMatrix);
+    localFace=normal; localP=position; st=uv; eye=cameraPosition-world.xyz;
+    gl_Position=projectionMatrix*viewMatrix*world;
+   }`,
+  fragmentShader:shared+`
+   float sat(float x){return clamp(x,0.,1.);}
+   float band(float a,float width,float x){
+    float w=max(fwidth(x)*.55,.001);
+    return 1.-smoothstep(width-w,width+w,abs(a-x));
+   }
+   void main(){
+    vec3 V=normalize(eye),N=normalize(worldN);
+    if(dot(V,N)<0.) N=-N;
+    float rim=1.-sat(dot(V,N)); rim*=rim;
+    vec3 col;
+    ${body}
+    gl_FragColor=vec4(col,1.);
+   }`
+ })
+}
+
+const skin=`vec3 L=normalize(vec3(-.46,.91,.27));
+float key=dot(N,L);
+float turn=smoothstep(-.76,.65,key);
+vec3 deep=vec3(.23,.06,.32);
+vec3 lit=vec3(1.,.39,.38);
+float u=st.x,v=st.y;
+#if KIND==0
+ // Axial flame markings hug the mantle. Seam wraps around the body.
+ float phi=u*6.283185;
+ float flow=sin(phi*6.+v*8.);
+ float stripes=sin(v*41.+2.2*flow+.9*sin(phi*12.-v*9.));
+ float marking=smoothstep(.35,.86,stripes)*smoothstep(-.25,.45,flow)*smoothstep(.05,.35,v);
+ deep=mix(deep,vec3(.65,.048,.27),v);
+ lit=mix(vec3(1.,.24,.38),vec3(.968,.565,.42),v);
+ col=mix(deep,lit,turn);
+ col+=marking*vec3(.19,.215,.11);
+ col+=vec3(.19,.055,.088)*sin(phi*12.+v*7.)*.46;
+ col+=vec3(.07,.26,.32)*smoothstep(.79,.99,v);
+#elif KIND==1
+ col=mix(vec3(.29,.032,.28),vec3(1.,.52,.36),turn);
+ col+=vec3(.12,.09,.055)*band(-.24,.07,localP.y);
+#elif KIND==2
+ // Translucent fin impression with radiating ribs and a bright margin.
+ col=mix(vec3(.39,.04,.4),vec3(.97,.23,.36),turn);
+ col=mix(col,vec3(.18,.72,.86),smoothstep(.57,1.,u)*.72);
+ col+=vec3(.18,.12,.16)*smoothstep(.66,.98,sin(65.*v-3.*u))*u;
+ col+=vec3(.27,.56,.44)*smoothstep(.92,1.,u);
+#elif KIND==3
+ // Tube UVs follow each curve from root to tip. Light inner pad and rings.
+ vec3 localNormal=normalize(localFace);
+ float pad=smoothstep(.24,.67,dot(localNormal,normalize(vec3(-localP.x,-.18,-localP.z))));
+ float ring=smoothstep(.76,.98,sin(70.*u+2.*sin(v*6.283)));
+ col=mix(vec3(.25,.046,.32),vec3(1.,.30,.35),turn);
+ col+=vec3(.114,.094,.08)*ring;
+ col=mix(col,vec3(1.,.67,.52),pad*(.36+.4*turn));
+ col=mix(col,vec3(.14,.94,.92),smoothstep(.74,1.,u)*.68);
+ col*=.74+.26*smoothstep(.0,.19,u);
+#endif
+float gloss=sat(dot(N,normalize(L+V)));
+float caustic=sin(8.*localP.y+2.*sin(localP.x*4.+localP.z*3.));
+col+=vec3(.146,.173,.202)*smoothstep(.79,.98,caustic)*turn;
+col+=vec3(.65,.83,.87)*pow(gloss,38.)*.48;
+col+=vec3(.23,.78,.96)*rim*(.55+.48*sat(N.y+.4));
+col=mix(col,vec3(.006,.09,.17),smoothstep(4.,18.,length(eye))*.37);
+`;
+
 function construct(scene,camera,renderer){
  scene.fog=new T.FogExp2(0x021523,.065);
  const light=new T.DirectionalLight(0xaffffe,3.8);
  light.position.set(-3.6,6,2.3);scene.add(light,light.target);
- renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
- light.castShadow=true; light.shadow.mapSize.set(768,768);light.shadow.normalBias=.014;
- Object.assign(light.shadow.camera,{left:-4,right:4,top:4,bottom:-4,near:.1,far:16});light.shadow.camera.updateProjectionMatrix();
+
  scene.add(new T.HemisphereLight(0x638fae,0x4a0c68,1.2));
  const back=new T.DirectionalLight(0x05dfff,4.7);
  back.position.set(4,3,-4);scene.add(back);
@@ -143,28 +219,12 @@ function construct(scene,camera,renderer){
    float beams=.62*ray(f)+.38*ray(f*.62+11.);
    float v=smoothstep(-.71,.83,y);
    vec3 sea=vec3(.002,.017,.059)+vec3(.003,.113,.146)*v;
-   sea+=vec3(.007,.46,.56)*(tint+.065+pow(max(0.,dot(d,normalize(vec3(.91,.7,.03)))),8.)*.88)*(.37+beams*.59);
+   sea+=vec3(.007,.46,.56)*(tint+.065+pow(max(0.,dot(d,normalize(vec3(.91,.7,.03)))),8.)*.88)*(.31+beams*.82);
    sea+=vec3(.005,.115,.153)*pow(max(y,0.),4.);
    gl_FragColor=vec4(sea,1.);
   }`);
- // A gently mottled iridescent skin. Rim and overtones follow the view.
- function skin(base,inner,glow){
-  const mat=paint(base,{roughness:.39,metalness:.07,side:T.DoubleSide,emissive:inner,emissiveIntensity:.45});
-  mat.onBeforeCompile=s=>{
-   s.vertexShader='varying vec3 skinPos;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n skinPos=position;');
-   s.fragmentShader='varying vec3 skinPos;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
-    float f=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),2.7);
-    vec3 q=skinPos*60.;
-    float dust=fract(sin(dot(floor(q),vec3(5.83,79.02,11.2)))*4287.03);
-    float caustic=sin(q.y*.26+sin(q.x*.17)+sin(q.z*.25));
-    outgoingLight*=.84+.19*dust+.14*caustic;
-    outgoingLight+=f*(vec3(.15,.74,.91)*${glow.toFixed(2)}+vec3(.22,.02,.06));
-    #include <opaque_fragment>`);
-  };
-  mat.customProgramCacheKey=()=>String(glow);return mat
- }
- const flesh=skin(0xff395c,0xc91140,.84),face=skin(0xff795b,0xd52c38,.77),fin=skin(0xcb2387,0xdc205a,1.23),arm=skin(0xfb416b,0xa31d5c,.74);
- const pearl=paint(0xffbdab,{emissive:0xff7464,emissiveIntensity:.37}),lit=solid(0x62fff8),snow=solid(0xe5ffff);
+ const flesh=pigment(skin),face=pigment(skin,1),fin=pigment(skin,2),arm=pigment(skin,3);
+ const pearl=paint(0xffdcbb,{emissive:0xff7464,emissiveIntensity:.92}),lit=solid(0x84ffff),snow=solid(0xe5ffff);
  const root=group(scene),hood=group(root);
  const body=surface(44,26,(u,v)=>{
   let a=u*TAU,r=W.mantle(v);
@@ -224,7 +284,7 @@ function construct(scene,camera,renderer){
   }
   batch(cups)
  }
- root.traverse(m=>{if(m.isMesh){m.castShadow=true;m.receiveShadow=true}});
+ 
  // Basalt pillars and kelp stand at different distances from the lens.
  const reef=group(scene), basalt=[0x032234,0x04111e,0x063042].map(c=>new T.MeshLambertMaterial({color:c,flatShading:true})),kelp=[0x063749,0x073443,0x11526a].map(c=>paint(c,{side:T.DoubleSide}));
  for(let i=0;i<65;i++){
