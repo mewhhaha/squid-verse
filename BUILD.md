@@ -22,7 +22,7 @@ Expected SHA-256 for the original inputs
 
 ```
 ba2de1e5cd7179a716edb47e950d382244b84c7f4768062509e0f1efa11bc238  scene.wasm
-e0ddef5e782a3fae79f08b93669aa73d176cf0e846f9a528dd362fdc1e0ac9b4  index.html
+c7e35c2463f3d7ad011ede55d43a8810042e281ebd85f5eb23287c239ed1d54f  index.html
 ```
 
 ## What to edit
